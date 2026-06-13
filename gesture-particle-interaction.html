@@ -1,0 +1,1358 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>手势粒子交互</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000;
+      --text: rgba(255, 255, 255, 0.92);
+      --muted: rgba(255, 255, 255, 0.58);
+      --purple: #8f4cff;
+      --green: #34ef7b;
+      --cyan: #54d8ff;
+      --warn: #ff4f7a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #000;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .status {
+      position: absolute;
+      top: 24px;
+      left: 24px;
+      display: grid;
+      gap: 11px;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      white-space: nowrap;
+      text-shadow: 0 0 18px rgba(143, 76, 255, 0.32);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      flex: 0 0 auto;
+      border-radius: 999px;
+      background: var(--purple);
+      box-shadow: 0 0 18px rgba(143, 76, 255, 0.58);
+    }
+
+    .label {
+      color: var(--muted);
+      font-weight: 650;
+    }
+
+    .value {
+      color: var(--purple);
+      font-weight: 800;
+    }
+
+    .value.ready {
+      color: var(--green);
+    }
+
+    .camera-card {
+      position: absolute;
+      top: 28px;
+      right: 28px;
+      width: min(380px, calc(100vw - 56px));
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: 0 0 26px rgba(0, 0, 0, 0.45);
+    }
+
+    #cameraPreview {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0.72;
+      display: block;
+    }
+
+    .camera-label,
+    .camera-counter {
+      position: absolute;
+      top: 12px;
+      font-size: 13px;
+      font-weight: 800;
+      color: rgba(255, 255, 255, 0.82);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+    }
+
+    .camera-label {
+      left: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .camera-label::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--green);
+      box-shadow: 0 0 12px rgba(52, 239, 123, 0.8);
+    }
+
+    .camera-counter {
+      right: 14px;
+    }
+
+    #startCamera {
+      position: absolute;
+      inset: auto 14px 14px auto;
+      pointer-events: auto;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.56);
+      color: #fff;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+
+    .gesture-panel {
+      position: absolute;
+      left: 32px;
+      bottom: 30px;
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      min-width: 230px;
+      padding: 10px 0;
+    }
+
+    .gesture-ring {
+      width: 72px;
+      height: 72px;
+      border-radius: 999px;
+      border: 3px solid var(--purple);
+      box-shadow: 0 0 22px rgba(143, 76, 255, 0.44), inset 0 0 24px rgba(143, 76, 255, 0.18);
+      opacity: 0.95;
+    }
+
+    .gesture-ring.open {
+      border-color: var(--green);
+      box-shadow: 0 0 24px rgba(52, 239, 123, 0.55), inset 0 0 26px rgba(52, 239, 123, 0.18);
+    }
+
+    .gesture-ring.pinch {
+      border-color: var(--cyan);
+      box-shadow: 0 0 24px rgba(84, 216, 255, 0.55), inset 0 0 26px rgba(84, 216, 255, 0.18);
+    }
+
+    .gesture-title {
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 750;
+      margin-bottom: 4px;
+    }
+
+    .gesture-name {
+      color: var(--purple);
+      font-size: 25px;
+      line-height: 1.1;
+      font-weight: 900;
+      text-shadow: 0 0 20px rgba(143, 76, 255, 0.42);
+    }
+
+    .gesture-name.open {
+      color: var(--green);
+      text-shadow: 0 0 20px rgba(52, 239, 123, 0.42);
+    }
+
+    .gesture-name.pinch {
+      color: var(--cyan);
+      text-shadow: 0 0 20px rgba(84, 216, 255, 0.42);
+    }
+
+    .fps {
+      position: absolute;
+      right: 28px;
+      bottom: 22px;
+      min-width: 74px;
+      color: var(--purple);
+      font-size: 13px;
+      font-weight: 850;
+      text-align: right;
+      text-shadow: 0 0 18px rgba(143, 76, 255, 0.55);
+    }
+
+    @media (max-width: 720px) {
+      .status {
+        top: 16px;
+        left: 16px;
+        font-size: 12px;
+      }
+
+      .camera-card {
+        top: 16px;
+        right: 16px;
+        width: min(220px, calc(100vw - 32px));
+      }
+
+      .gesture-panel {
+        left: 18px;
+        bottom: 16px;
+        gap: 14px;
+      }
+
+      .gesture-ring {
+        width: 54px;
+        height: 54px;
+      }
+
+      .gesture-name {
+        font-size: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div class="hud" aria-hidden="true">
+    <div class="status">
+      <div class="status-row">
+        <span class="dot"></span>
+        <span class="label">系统状态</span>
+        <span id="systemStatus" class="value">启动中</span>
+      </div>
+      <div class="status-row">
+        <span class="dot"></span>
+        <span class="label">检测状态</span>
+        <span id="detectStatus" class="value">初始化</span>
+      </div>
+    </div>
+
+    <div class="camera-card">
+      <video id="cameraPreview" playsinline muted></video>
+      <div class="camera-label">摄像头预览 v-2d-smooth-center</div>
+      <div id="cameraCounter" class="camera-counter">等待</div>
+      <button id="startCamera" type="button">启动摄像头</button>
+    </div>
+
+    <div class="gesture-panel">
+      <div id="gestureRing" class="gesture-ring"></div>
+      <div>
+        <div class="gesture-title">手势状态</div>
+        <div id="gestureName" class="gesture-name">无手势</div>
+      </div>
+    </div>
+
+    <div id="fps" class="fps">FPS: --</div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const video = document.getElementById("cameraPreview");
+      const startButton = document.getElementById("startCamera");
+      const systemStatus = document.getElementById("systemStatus");
+      const detectStatus = document.getElementById("detectStatus");
+      const gestureName = document.getElementById("gestureName");
+      const gestureRing = document.getElementById("gestureRing");
+      const cameraCounter = document.getElementById("cameraCounter");
+      const fpsLabel = document.getElementById("fps");
+
+      const params = new URLSearchParams(location.search);
+      const demoMode = params.get("demo");
+      const PARTICLE_COUNT = 1600;
+      const PURPLE = [143, 76, 255];
+      const DEEP_PURPLE = [72, 24, 148];
+      const HOT_PURPLE = [188, 92, 255];
+      const CYAN = [84, 216, 255];
+      const GREEN = [52, 239, 123];
+      const PINCH_RADIUS_SCALE = 2;
+      const particles = [];
+      const starDust = [];
+      const orbitRings = [
+        { tilt: -0.95, yaw: 0.22, roll: 0.12, scale: 1.35, dots: 154, speed: 0.22, phase: 0.1, alpha: 0.62 },
+        { tilt: 0.72, yaw: -0.62, roll: -0.35, scale: 1.26, dots: 132, speed: -0.18, phase: 1.8, alpha: 0.48 },
+        { tilt: -0.28, yaw: 0.92, roll: 0.62, scale: 1.18, dots: 112, speed: 0.15, phase: 3.2, alpha: 0.38 },
+        { tilt: 1.18, yaw: -0.12, roll: 1.05, scale: 1.08, dots: 88, speed: -0.25, phase: 4.4, alpha: 0.32 }
+      ];
+      const starRingPlanes = [
+        { tilt: -0.72, yaw: 0.24, roll: 0.1, scaleX: 1.1, scaleY: 0.46, speed: 0.17, hue: [188, 94, 255] },
+        { tilt: 0.64, yaw: -0.5, roll: -0.32, scaleX: 0.98, scaleY: 0.58, speed: -0.14, hue: [132, 92, 255] },
+        { tilt: -0.18, yaw: 0.86, roll: 0.76, scaleX: 1.22, scaleY: 0.38, speed: 0.12, hue: [102, 208, 255] },
+        { tilt: 1.08, yaw: -0.18, roll: 1.04, scaleX: 0.92, scaleY: 0.64, speed: -0.19, hue: [232, 188, 255] }
+      ];
+      const offscreen = document.createElement("canvas");
+      const offscreenCtx = offscreen.getContext("2d", { willReadFrequently: false });
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let hands = null;
+      let cameraRunning = false;
+      let handLoopRunning = false;
+      let frameCount = 0;
+      let handFrames = 0;
+      let noHandFrames = 0;
+      let lastFrameTime = performance.now();
+      let lastFpsTime = performance.now();
+      let fpsFrames = 0;
+      let lastHandAt = 0;
+      let mode = "core";
+      let modeStrength = 0;
+      let handVelocity = { x: 1, y: 0 };
+      let rawHandMotion = { x: 0, y: 0 };
+      let flowDirection = { x: 1, y: 0 };
+      let spiralBoost = 0;
+      let spiralBoostTarget = 0;
+      let colorBurst = 0;
+      let firstPaint = true;
+      let modeStartedAt = performance.now() * 0.001;
+      let coreCollapseUntil = 0;
+
+      function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function easeOutCubic(value) {
+        const t = clamp(value, 0, 1);
+        return 1 - Math.pow(1 - t, 3);
+      }
+
+      function heartbeatPulse(time) {
+        const beat = (time % 1.62) / 1.62;
+        const first = Math.exp(-Math.pow((beat - 0.13) / 0.045, 2));
+        const second = Math.exp(-Math.pow((beat - 0.29) / 0.07, 2)) * 0.58;
+        return clamp(first + second, 0, 1.22);
+      }
+
+      function placeParticlesAtCore() {
+        if (!width || !height) return;
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        for (const particle of particles) {
+          const angle = particle.phase;
+          const push = 0.3 + particle.explodeSpeed * 0.7;
+          particle.x = centerX + Math.cos(angle) * push;
+          particle.y = centerY + Math.sin(angle) * push;
+          particle.vx = Math.cos(angle) * randomBetween(0.4, 1.4);
+          particle.vy = Math.sin(angle) * randomBetween(0.4, 1.4);
+          particle.r = PURPLE[0];
+          particle.g = PURPLE[1];
+          particle.b = PURPLE[2];
+        }
+      }
+
+      function randomBetween(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function createParticles() {
+        particles.length = 0;
+        starDust.length = 0;
+        const golden = Math.PI * (3 - Math.sqrt(5));
+
+        for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+          const y = 1 - (i / Math.max(1, PARTICLE_COUNT - 1)) * 2;
+          const radiusAtY = Math.sqrt(1 - y * y);
+          const theta = golden * i;
+          const sphere = {
+            x: Math.cos(theta) * radiusAtY,
+            y,
+            z: Math.sin(theta) * radiusAtY
+          };
+
+          const particle = {
+            sphere,
+            phase: randomBetween(0, Math.PI * 2),
+            orbit: randomBetween(0.82, 1.16),
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            r: PURPLE[0],
+            g: PURPLE[1],
+            b: PURPLE[2],
+            spark: Math.random() > 0.965 ? randomBetween(0.62, 1) : 0,
+            twinkle: randomBetween(0, Math.PI * 2),
+            halo: randomBetween(0.35, 1),
+            scatterX: Math.random(),
+            scatterY: Math.random(),
+            flowX: Math.random(),
+            flowY: Math.random(),
+            speed: randomBetween(0.18, 0.54),
+            explodeSpeed: randomBetween(0.72, 1.42),
+            explodeDrift: randomBetween(0.62, 1.32),
+            explodeTwist: randomBetween(-1.2, 1.2),
+            waveBand: randomBetween(0, 1),
+            ringPlane: i % starRingPlanes.length,
+            ringPhase: Math.random(),
+            ringAngle: randomBetween(0, Math.PI * 2),
+            ringSpeed: randomBetween(0.13, 0.24),
+            ringDepth: Math.random(),
+            ringSize: randomBetween(0.65, 1.45),
+            ringGlow: randomBetween(0.42, 1),
+            ringDirection: Math.random() > 0.5 ? 1 : -1,
+            jitter: randomBetween(0.4, 2.4),
+            randomColor: [
+              Math.floor(randomBetween(92, 255)),
+              Math.floor(randomBetween(70, 255)),
+              Math.floor(randomBetween(155, 255))
+            ]
+          };
+
+          particles.push(particle);
+        }
+
+        for (let i = 0; i < 160; i += 1) {
+          starDust.push({
+            x: Math.random(),
+            y: Math.random(),
+            size: randomBetween(0.35, 1.15),
+            alpha: randomBetween(0.08, 0.24),
+            phase: randomBetween(0, Math.PI * 2)
+          });
+        }
+
+        placeParticlesOnSphere();
+      }
+
+      function getSphereRadius() {
+        return Math.max(190, Math.min(width, height) * 0.285);
+      }
+
+      function sphereTarget(particle, time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const yAngle = time * 0.31 * particle.orbit + particle.phase * 0.025;
+        const xAngle = Math.sin(time * 0.22 + particle.phase) * 0.28;
+        const zAngle = Math.cos(time * 0.17 + particle.phase * 0.4) * 0.12;
+
+        let x = particle.sphere.x;
+        let y = particle.sphere.y;
+        let z = particle.sphere.z;
+
+        let nx = x * Math.cos(yAngle) - z * Math.sin(yAngle);
+        let nz = x * Math.sin(yAngle) + z * Math.cos(yAngle);
+        x = nx;
+        z = nz;
+
+        let ny = y * Math.cos(xAngle) - z * Math.sin(xAngle);
+        nz = y * Math.sin(xAngle) + z * Math.cos(xAngle);
+        y = ny;
+        z = nz;
+
+        nx = x * Math.cos(zAngle) - y * Math.sin(zAngle);
+        ny = x * Math.sin(zAngle) + y * Math.cos(zAngle);
+        x = nx;
+        y = ny;
+
+        const depth = clamp((z + 1.25) / 2.5, 0, 1);
+        const perspective = 0.78 + depth * 0.38;
+        const heartbeat = mode === "idle" ? heartbeatPulse(time) : 0;
+        const wavePhase = particle.sphere.y * 10.5 - time * 5.6 + particle.phase * 0.12;
+        const musicWave = mode === "idle"
+          ? Math.pow(Math.max(0, Math.sin(wavePhase)), 5) * (0.28 + heartbeat * 1.84)
+          : 0;
+        const surfaceRipple = mode === "idle"
+          ? Math.sin(wavePhase) * (0.009 + heartbeat * 0.056) + musicWave * 0.08
+          : 0;
+        const radialScale = 1 + heartbeat * (0.072 + depth * 0.064) + surfaceRipple;
+
+        return {
+          x: centerX + x * radius * perspective * radialScale,
+          y: centerY + y * radius * perspective * radialScale,
+          depth,
+          pulse: heartbeat,
+          ripple: surfaceRipple,
+          wave: musicWave
+        };
+      }
+
+      function placeParticlesOnSphere() {
+        if (!width || !height) return;
+        const time = performance.now() * 0.001;
+        for (const particle of particles) {
+          const target = sphereTarget(particle, time);
+          particle.x = target.x;
+          particle.y = target.y;
+          particle.vx = 0;
+          particle.vy = 0;
+          particle.r = PURPLE[0];
+          particle.g = PURPLE[1];
+          particle.b = PURPLE[2];
+        }
+      }
+
+      function coreTarget() {
+        return {
+          x: width * 0.5,
+          y: height * 0.5,
+          depth: 1,
+          pulse: 0,
+          ripple: 0
+        };
+      }
+
+      function resize() {
+        const nextWidth = Math.max(1, window.innerWidth);
+        const nextHeight = Math.max(1, window.innerHeight);
+        dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        width = nextWidth;
+        height = nextHeight;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (particles.length === 0) {
+          createParticles();
+        } else {
+          placeParticlesOnSphere();
+        }
+      }
+
+      function resetClasses() {
+        gestureName.classList.remove("open", "pinch");
+        gestureRing.classList.remove("open", "pinch");
+      }
+
+      function setUi(nextMode, detectText, gestureText, ready) {
+        detectStatus.textContent = detectText;
+        systemStatus.textContent = ready ? "运行中" : "启动中";
+        systemStatus.classList.toggle("ready", ready);
+        detectStatus.classList.toggle("ready", nextMode === "open" || nextMode === "pinch");
+        gestureName.textContent = gestureText;
+        resetClasses();
+        if (nextMode === "open") {
+          gestureName.classList.add("open");
+          gestureRing.classList.add("open");
+        }
+        if (nextMode === "pinch") {
+          gestureName.classList.add("pinch");
+          gestureRing.classList.add("pinch");
+        }
+      }
+
+      function setMode(nextMode, strength = 1) {
+        const previousMode = mode;
+        if (mode !== nextMode) {
+          modeStartedAt = performance.now() * 0.001;
+        }
+        if (mode !== nextMode && nextMode === "core" && previousMode !== "core") {
+          coreCollapseUntil = performance.now() * 0.001 + 2.2;
+        }
+        if (mode !== nextMode && nextMode === "idle" && previousMode === "core") {
+          placeParticlesAtCore();
+        }
+        if (mode !== nextMode && nextMode === "open") {
+          colorBurst = 1;
+          for (const particle of particles) {
+            particle.randomColor = [
+              Math.floor(randomBetween(110, 255)),
+              Math.floor(randomBetween(90, 255)),
+              Math.floor(randomBetween(135, 255))
+            ];
+          }
+        }
+        mode = nextMode;
+        modeStrength = clamp(strength, 0, 1);
+      }
+
+      function explosionTarget(particle, time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const elapsed = Math.max(0, time - modeStartedAt);
+        const burst = 1 + easeOutCubic(elapsed * 1.85) * (2.05 + particle.explodeSpeed * 0.65);
+        const twist = particle.explodeTwist * elapsed * 0.58;
+        const wobble = Math.sin(time * 2.2 + particle.phase) * 0.055;
+
+        let x = particle.sphere.x;
+        let y = particle.sphere.y;
+        let z = particle.sphere.z;
+
+        let nx = x * Math.cos(twist) - z * Math.sin(twist);
+        let nz = x * Math.sin(twist) + z * Math.cos(twist);
+        x = nx;
+        z = nz;
+
+        y += Math.sin(time * 1.4 + particle.phase) * 0.045 * particle.explodeDrift + wobble;
+
+        const depth = clamp((z + 1.18) / 2.36, 0, 1);
+        const perspective = 0.78 + depth * 0.42;
+        const radialPush = Math.min(Math.hypot(width, height) * 0.34, elapsed * 260 * particle.explodeDrift);
+        const dirLen = Math.hypot(x, y) || 1;
+
+        return {
+          x: centerX + x * radius * burst * perspective + (x / dirLen) * radialPush,
+          y: centerY + y * radius * burst * perspective + (y / dirLen) * radialPush,
+          depth
+        };
+      }
+
+      function pinchTarget(particle, time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const plane = starRingPlanes[particle.ringPlane % starRingPlanes.length];
+        const elapsed = Math.max(0, time - modeStartedAt);
+        const spin = 1 + spiralBoost * 1.65;
+        const spiralTwist = elapsed * (1.55 + spiralBoost * 3.1);
+        const radial = Math.pow(particle.ringPhase, 1.85);
+        const breathingRadius = Math.sin(time * (0.42 + particle.ringSpeed) + particle.phase) * (0.018 + radial * 0.034);
+        const ringRadius = radius * PINCH_RADIUS_SCALE * (0.08 + radial * (1.6 + particle.ringDepth * 0.42) + breathingRadius);
+        const angularDrift = time * plane.speed * particle.ringDirection * spin * 3.2 + spiralTwist * (1 + particle.ringDepth * 0.62) + radial * (5.4 + spiralBoost * 2.3);
+        const angle = particle.ringAngle + angularDrift;
+        const breathing = 1 + Math.sin(time * 1.2 + particle.phase) * 0.025;
+        const point = rotatePoint(
+          {
+            x: Math.cos(angle) * plane.scaleX * breathing,
+            y: Math.sin(angle) * plane.scaleY,
+            z: Math.sin(angle + spiralTwist + particle.phase * 0.15) * (0.18 + particle.ringDepth * 0.24)
+          },
+          plane.tilt + Math.sin(time * 0.13 + particle.phase) * 0.05,
+          plane.yaw + Math.cos(time * 0.11 + particle.phase) * 0.07 + spiralTwist * 0.12,
+          plane.roll + spiralTwist * 0.18
+        );
+        const companionAngle = angle + 0.16 + particle.ringDepth * 0.28;
+        const companionPoint = rotatePoint(
+          {
+            x: Math.cos(companionAngle) * plane.scaleX * (0.96 + particle.ringGlow * 0.05),
+            y: Math.sin(companionAngle) * plane.scaleY,
+            z: Math.sin(companionAngle + spiralTwist + particle.phase * 0.2) * (0.18 + particle.ringDepth * 0.24)
+          },
+          plane.tilt + Math.sin(time * 0.13 + particle.phase + 0.6) * 0.05,
+          plane.yaw + Math.cos(time * 0.11 + particle.phase + 0.6) * 0.07 + spiralTwist * 0.12,
+          plane.roll + spiralTwist * 0.18
+        );
+        const depth = clamp((point.z + 1.1) / 2.2, 0, 1);
+        const companionDepth = clamp((companionPoint.z + 1.1) / 2.2, 0, 1);
+        const perspective = 0.74 + depth * 0.42;
+        const companionPerspective = 0.74 + companionDepth * 0.42;
+        const shimmer = Math.sin(time * 2.8 + particle.twinkle) * 0.5 + 0.5;
+        const centerWeight = Math.pow(1 - radial, 1.35);
+        const alpha = clamp(centerWeight * (0.78 + shimmer * 0.22), 0.025, 1);
+
+        return {
+          x: centerX + point.x * ringRadius * perspective,
+          y: centerY + point.y * ringRadius * perspective,
+          companionX: centerX + companionPoint.x * ringRadius * companionPerspective,
+          companionY: centerY + companionPoint.y * ringRadius * companionPerspective,
+          companionDepth,
+          depth,
+          wave: radial,
+          alpha,
+          centerWeight,
+          planeHue: plane.hue
+        };
+      }
+
+      function chooseTarget(particle, time) {
+        if (mode === "open") return explosionTarget(particle, time);
+        if (mode === "pinch") return pinchTarget(particle, time);
+        if (mode === "core") return coreTarget(particle, time);
+        return sphereTarget(particle, time);
+      }
+
+      function targetColor() {
+        if (mode === "pinch") return null;
+        if (mode === "tracking") return GREEN;
+        if (mode === "idle") return PURPLE;
+        if (mode === "core") return PURPLE;
+        return null;
+      }
+
+      function drawSpaceBackground(time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const fade = firstPaint ? 1 : mode === "idle" ? 0.42 : 0.54;
+
+        ctx.save();
+        ctx.fillStyle = `rgba(0, 0, 0, ${fade})`;
+        ctx.fillRect(0, 0, width, height);
+        firstPaint = false;
+
+        if (mode === "core") {
+          ctx.restore();
+          return;
+        }
+
+        const glow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 2.15);
+        glow.addColorStop(0, "rgba(119, 45, 255, 0.145)");
+        glow.addColorStop(0.26, "rgba(86, 24, 190, 0.075)");
+        glow.addColorStop(0.62, "rgba(30, 8, 78, 0.032)");
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, width, height);
+
+        const sweepX = centerX + Math.cos(time * 0.18) * radius * 0.26;
+        const sweepY = centerY + Math.sin(time * 0.14) * radius * 0.22;
+        const sweep = ctx.createRadialGradient(sweepX, sweepY, 0, sweepX, sweepY, radius * 1.25);
+        sweep.addColorStop(0, "rgba(177, 86, 255, 0.062)");
+        sweep.addColorStop(0.55, "rgba(104, 42, 255, 0.025)");
+        sweep.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = sweep;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.globalCompositeOperation = "lighter";
+        for (const star of starDust) {
+          const twinkle = 0.65 + Math.sin(time * 0.6 + star.phase) * 0.35;
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(150, 96, 255, ${star.alpha * twinkle})`;
+          ctx.arc(star.x * width, star.y * height, star.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function rotatePoint(point, tilt, yaw, roll) {
+        let { x, y, z } = point;
+
+        let ny = y * Math.cos(tilt) - z * Math.sin(tilt);
+        let nz = y * Math.sin(tilt) + z * Math.cos(tilt);
+        y = ny;
+        z = nz;
+
+        let nx = x * Math.cos(yaw) + z * Math.sin(yaw);
+        nz = -x * Math.sin(yaw) + z * Math.cos(yaw);
+        x = nx;
+        z = nz;
+
+        nx = x * Math.cos(roll) - y * Math.sin(roll);
+        ny = x * Math.sin(roll) + y * Math.cos(roll);
+
+        return { x: nx, y: ny, z };
+      }
+
+      function drawOrbitShell(time, pass) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const visible = mode === "core" ? 0 : mode === "idle" ? 1 : mode === "tracking" ? 0.58 : mode === "pinch" ? 0 : 0.08;
+
+        if (visible <= 0.02) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        for (const ring of orbitRings) {
+          const ringRadius = radius * ring.scale;
+          const rotation = time * ring.speed + ring.phase;
+
+          for (let i = 0; i < ring.dots; i += 1) {
+            const t = (i / ring.dots) * Math.PI * 2 + rotation;
+            const point = rotatePoint(
+              {
+                x: Math.cos(t),
+                y: Math.sin(t) * 0.62,
+                z: Math.sin(t) * 0.13
+              },
+              ring.tilt + Math.sin(time * 0.16 + ring.phase) * 0.05,
+              ring.yaw + Math.cos(time * 0.13 + ring.phase) * 0.08,
+              ring.roll
+            );
+
+            const front = point.z > 0;
+            if ((pass === "back" && front) || (pass === "front" && !front)) continue;
+
+            const depth = clamp((point.z + 1) / 2, 0, 1);
+            const pulse = 0.72 + Math.sin(time * 2.2 + i * 0.34 + ring.phase) * 0.28;
+            const alpha = ring.alpha * visible * (0.22 + depth * 0.9) * pulse;
+            const size = 0.9 + depth * 1.35;
+            const px = centerX + point.x * ringRadius;
+            const py = centerY + point.y * ringRadius;
+
+            ctx.beginPath();
+            ctx.fillStyle = `rgba(157, 75, 255, ${alpha})`;
+            ctx.arc(px, py, size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawEnergyRibbons(time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const visible = mode === "core" ? 0 : mode === "idle" ? 1 : mode === "tracking" ? 0.48 : mode === "pinch" ? 0 : 0.08;
+
+        if (visible <= 0.02) return;
+
+        const ribbons = [
+          { tilt: -0.52, scaleX: 1.46, scaleY: 0.44, speed: 0.18, alpha: 0.13, width: 1.2 },
+          { tilt: 0.42, scaleX: 1.3, scaleY: 0.34, speed: -0.15, alpha: 0.1, width: 1 },
+          { tilt: 1.02, scaleX: 1.15, scaleY: 0.52, speed: 0.11, alpha: 0.08, width: 0.9 }
+        ];
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.lineCap = "round";
+
+        for (const ribbon of ribbons) {
+          const rotation = time * ribbon.speed;
+          const cos = Math.cos(ribbon.tilt + Math.sin(time * 0.12) * 0.05);
+          const sin = Math.sin(ribbon.tilt + Math.sin(time * 0.12) * 0.05);
+          ctx.beginPath();
+
+          for (let i = 0; i <= 180; i += 1) {
+            const t = (i / 180) * Math.PI * 2 + rotation;
+            const wave = 1 + Math.sin(t * 3 + time * 0.8) * 0.025;
+            const x = Math.cos(t) * radius * ribbon.scaleX * wave;
+            const y = Math.sin(t) * radius * ribbon.scaleY * wave;
+            const px = centerX + x * cos - y * sin;
+            const py = centerY + x * sin + y * cos;
+
+            if (i === 0) {
+              ctx.moveTo(px, py);
+            } else {
+              ctx.lineTo(px, py);
+            }
+          }
+
+          ctx.strokeStyle = `rgba(154, 74, 255, ${ribbon.alpha * visible})`;
+          ctx.lineWidth = ribbon.width;
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawExpandingStarRings(time) {
+        if (mode !== "pinch") return;
+
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const radius = getSphereRadius();
+        const elapsed = Math.max(0, time - modeStartedAt);
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.lineCap = "round";
+
+        for (const [index, plane] of starRingPlanes.entries()) {
+          for (let waveIndex = 0; waveIndex < 2; waveIndex += 1) {
+            const spin = 1 + spiralBoost * 1.55;
+            const radial = Math.pow((waveIndex + 1) / 4, 1.35);
+            const ringRadius = radius * PINCH_RADIUS_SCALE * (0.12 + radial * (1.5 + index * 0.12));
+            const fade = Math.pow(1 - radial, 1.35) * 0.74 + 0.08;
+            const rotation = plane.roll + time * plane.speed * 1.45 * spin + elapsed * (0.5 + spiralBoost * 1.45) + radial * (1.8 + spiralBoost * 0.9) + waveIndex * 0.42;
+            const rx = ringRadius * plane.scaleX;
+            const ry = ringRadius * plane.scaleY * (0.84 + radial * 0.18);
+
+            ctx.beginPath();
+            ctx.ellipse(centerX, centerY, rx, ry, rotation, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${plane.hue[0]}, ${plane.hue[1]}, ${plane.hue[2]}, ${0.2 * fade})`;
+            ctx.lineWidth = 1.1 + (1 - radial) * 1.8;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.ellipse(centerX, centerY, rx * 0.985, ry * 0.985, rotation, Math.PI * 0.08, Math.PI * 1.22);
+            ctx.strokeStyle = `rgba(246, 229, 255, ${0.22 * fade})`;
+            ctx.lineWidth = 0.7 + fade * 0.9;
+            ctx.stroke();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      function drawCoreGlow(time) {
+        const centerX = width * 0.5;
+        const centerY = height * 0.5;
+        const pulse = mode === "core"
+          ? 0.9 + Math.sin(time * 2.2) * 0.1
+          : 0.8 + Math.sin(time * 1.7) * 0.2;
+        const glowRadius = mode === "core" ? 50 : 76;
+        const gradientRadius = mode === "core" ? 52 : 74;
+        const dotRadius = mode === "core" ? 5.2 + pulse * 1.3 : 4.8 + pulse * 1.7;
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const core = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, gradientRadius);
+        core.addColorStop(0, `rgba(228, 184, 255, ${0.94 * pulse})`);
+        core.addColorStop(0.11, `rgba(174, 78, 255, ${0.58 * pulse})`);
+        core.addColorStop(0.36, `rgba(124, 42, 255, ${(mode === "core" ? 0.12 : 0.18) * pulse})`);
+        core.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowColor = "rgba(190, 91, 255, 0.95)";
+        ctx.shadowBlur = mode === "core" ? 22 : 26;
+        ctx.fillStyle = "rgba(229, 190, 255, 0.9)";
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, dotRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function draw(timeMs) {
+        const time = timeMs * 0.001;
+        const dt = clamp((timeMs - lastFrameTime) / 16.67, 0.35, 2.6);
+        lastFrameTime = timeMs;
+
+        drawSpaceBackground(time);
+
+        if (mode === "pinch") {
+          spiralBoost = lerp(spiralBoost, spiralBoostTarget, 0.09 * dt);
+          spiralBoostTarget = Math.max(0, spiralBoostTarget - 0.006 * dt);
+        } else {
+          spiralBoost = lerp(spiralBoost, 0, 0.055 * dt);
+          spiralBoostTarget = 0;
+          flowDirection.x = lerp(flowDirection.x, handVelocity.x, 0.035 * dt);
+          flowDirection.y = lerp(flowDirection.y, handVelocity.y, 0.035 * dt);
+          const len = Math.hypot(flowDirection.x, flowDirection.y) || 1;
+          flowDirection.x /= len;
+          flowDirection.y /= len;
+        }
+
+        colorBurst = Math.max(0, colorBurst - 0.015 * dt);
+        const color = targetColor();
+        const coreCollapsing = mode === "core" && time < coreCollapseUntil;
+        const ease = mode === "idle" ? 0.022 : mode === "core" ? 0.006 : mode === "tracking" ? 0.045 : mode === "open" ? 0.16 : 0.038;
+
+        drawOrbitShell(time, "back");
+        drawEnergyRibbons(time);
+        drawExpandingStarRings(time);
+
+        if (mode === "pinch") {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+        }
+
+        if (mode !== "core" || coreCollapsing) {
+          for (const particle of particles) {
+          const target = chooseTarget(particle, time);
+          particle.vx = (particle.vx + (target.x - particle.x) * ease) * 0.78;
+          particle.vy = (particle.vy + (target.y - particle.y) * ease) * 0.78;
+          particle.x += particle.vx * dt;
+          particle.y += particle.vy * dt;
+
+          const idleGlow = mode === "idle" ? target.depth : 0;
+          const heartbeat = mode === "idle" ? target.pulse || 0 : 0;
+          const surfaceWave = mode === "idle" ? target.wave || 0 : 0;
+          const sparkle = particle.spark * (0.64 + Math.sin(time * 2.8 + particle.twinkle) * 0.36);
+          const nextColor = color || particle.randomColor;
+          const colorEase = mode === "idle" ? 0.018 : 0.06;
+          const idealColor = mode === "idle"
+            ? [
+                lerp(DEEP_PURPLE[0], HOT_PURPLE[0] + sparkle * 58, 0.36 + idleGlow * 0.58),
+                lerp(DEEP_PURPLE[1], HOT_PURPLE[1] + sparkle * 80 + heartbeat * 32, 0.32 + idleGlow * 0.36),
+                lerp(PURPLE[2], 255, 0.18 + idleGlow * 0.36 + heartbeat * 0.12)
+              ]
+            : mode === "pinch"
+              ? [
+                  lerp(PURPLE[0], target.planeHue[0], 0.46 + target.depth * 0.32),
+                  lerp(PURPLE[1], target.planeHue[1], 0.42 + particle.ringGlow * 0.18),
+                  lerp(PURPLE[2], target.planeHue[2], 0.28 + target.depth * 0.28)
+                ]
+            : nextColor;
+          particle.r = lerp(particle.r, idealColor[0], colorEase * dt);
+          particle.g = lerp(particle.g, idealColor[1], colorEase * dt);
+          particle.b = lerp(particle.b, idealColor[2], colorEase * dt);
+
+          const collapseFade = coreCollapsing ? clamp((coreCollapseUntil - time) / 2.2, 0, 1) : 1;
+          const alpha = mode === "pinch"
+            ? target.alpha * (0.32 + target.depth * 0.46) * (0.55 + target.centerWeight * 0.88)
+            : mode === "core"
+              ? 0.34 * collapseFade
+            : mode === "open"
+              ? 0.84
+              : 0.42 + target.depth * 0.34 + sparkle * 0.32 + heartbeat * 0.32 + surfaceWave * 0.72;
+          const size = mode === "idle"
+            ? 0.85 + target.depth * 1.55 + sparkle * 2.2 + heartbeat * (1.1 + target.depth * 3.1) + surfaceWave * (1.35 + target.depth * 3.2)
+            : mode === "open"
+              ? 1.45 + target.depth * 1.4
+              : mode === "core"
+                ? 0.75 + collapseFade * 0.75
+                : 1.0 + modeStrength * 1.1;
+
+          if (mode === "pinch") {
+            if (target.wave > 0.12 && particle.waveBand < (target.wave - 0.12) * 1.55) {
+              continue;
+            }
+            const ringGlow = 0.48 + particle.ringGlow * 0.52;
+            const ringSize = particle.ringSize * (0.72 + target.centerWeight * 0.58) + target.depth * 1.28 + target.centerWeight * 0.95;
+            const rectSize = ringSize * 1.38;
+
+            ctx.fillStyle = `rgba(${particle.r | 0}, ${particle.g | 0}, ${particle.b | 0}, ${alpha * ringGlow})`;
+            ctx.fillRect(particle.x - rectSize * 0.5, particle.y - rectSize * 0.5, rectSize, rectSize);
+
+            const companionAlpha = alpha * ringGlow * (0.62 + target.centerWeight * 0.24);
+            const companionSize = rectSize * (0.68 + target.companionDepth * 0.24);
+            ctx.fillStyle = `rgba(${particle.r | 0}, ${particle.g | 0}, ${particle.b | 0}, ${companionAlpha})`;
+            ctx.fillRect(target.companionX - companionSize * 0.5, target.companionY - companionSize * 0.5, companionSize, companionSize);
+
+            if (particle.spark > 0 || particle.ringGlow > 0.985) {
+              ctx.beginPath();
+              ctx.fillStyle = `rgba(248, 234, 255, ${alpha * 0.72})`;
+              ctx.arc(particle.x, particle.y, Math.max(1.1, ringSize * 0.46), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.beginPath();
+            ctx.fillStyle = `rgba(${particle.r | 0}, ${particle.g | 0}, ${particle.b | 0}, ${alpha})`;
+            ctx.arc(particle.x, particle.y, size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          if (mode === "idle" && particle.spark > 0) {
+            ctx.beginPath();
+            ctx.fillStyle = `rgba(241, 214, 255, ${0.62 + sparkle * 0.28})`;
+            ctx.arc(particle.x, particle.y, Math.max(1.2, size * 0.42), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        }
+
+        if (mode === "pinch") {
+          ctx.restore();
+        }
+
+        drawOrbitShell(time, "front");
+        drawCoreGlow(time);
+
+        fpsFrames += 1;
+        if (timeMs - lastFpsTime >= 500) {
+          const fps = Math.round((fpsFrames * 1000) / (timeMs - lastFpsTime));
+          fpsLabel.textContent = `FPS: ${fps}`;
+          fpsFrames = 0;
+          lastFpsTime = timeMs;
+        }
+
+        requestAnimationFrame(draw);
+      }
+
+      function distance(a, b) {
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dz = (a.z || 0) - (b.z || 0);
+        return Math.hypot(dx, dy, dz);
+      }
+
+      function classifyHand(landmarks) {
+        const wrist = landmarks[0];
+        const palm = Math.max(0.001, distance(wrist, landmarks[9]));
+        const tips = [4, 8, 12, 16, 20];
+        const fingers = [
+          { tip: 4, pip: 3, mcp: 2, thumb: true },
+          { tip: 8, pip: 6, mcp: 5 },
+          { tip: 12, pip: 10, mcp: 9 },
+          { tip: 16, pip: 14, mcp: 13 },
+          { tip: 20, pip: 18, mcp: 17 }
+        ];
+        const openness = tips.reduce((sum, index) => sum + distance(wrist, landmarks[index]) / palm, 0) / tips.length;
+        const extended = fingers.map(finger => {
+          const tipFromWrist = distance(wrist, landmarks[finger.tip]) / palm;
+          const pipFromWrist = distance(wrist, landmarks[finger.pip]) / palm;
+          const mcpToTip = distance(landmarks[finger.mcp], landmarks[finger.tip]) / palm;
+          const mcpToPip = distance(landmarks[finger.mcp], landmarks[finger.pip]) / palm;
+
+          if (finger.thumb) {
+            const thumbSpread = distance(landmarks[4], landmarks[9]) / palm;
+            const thumbAwayFromIndex = distance(landmarks[4], landmarks[5]) / palm;
+            return thumbSpread > 0.92 && thumbAwayFromIndex > 0.58;
+          }
+
+          return tipFromWrist > pipFromWrist * 1.04 && mcpToTip > mcpToPip * 1.34;
+        });
+        const extendedCount = extended.filter(Boolean).length;
+        const foldedCount = [
+          { tip: 8, pip: 6 },
+          { tip: 12, pip: 10 },
+          { tip: 16, pip: 14 },
+          { tip: 20, pip: 18 }
+        ].filter(finger => {
+          const tipFromWrist = distance(wrist, landmarks[finger.tip]) / palm;
+          const pipFromWrist = distance(wrist, landmarks[finger.pip]) / palm;
+          return tipFromWrist < pipFromWrist * 1.16;
+        }).length;
+        const spread = (
+          distance(landmarks[4], landmarks[8]) +
+          distance(landmarks[8], landmarks[12]) +
+          distance(landmarks[12], landmarks[16]) +
+          distance(landmarks[16], landmarks[20])
+        ) / (palm * 4);
+        const pinchDistance = distance(landmarks[4], landmarks[8]) / palm;
+        const pinch = 1 - clamp((pinchDistance - 0.22) / 0.38, 0, 1);
+        const fistRaw = (foldedCount >= 3 && extendedCount <= 1 && openness < 1.82) ? 1 : 0;
+        const openRaw = (extendedCount >= 4 && spread > 0.42 && pinch < 0.58) ? 1 : 0;
+        classifyHand.openSmooth = lerp(classifyHand.openSmooth || 0, openRaw, openRaw ? 0.42 : 0.18);
+        classifyHand.fistSmooth = lerp(classifyHand.fistSmooth || 0, fistRaw, fistRaw ? 0.52 : 0.2);
+
+        const palmCenter = {
+          x: (landmarks[0].x + landmarks[5].x + landmarks[9].x + landmarks[13].x + landmarks[17].x) / 5,
+          y: (landmarks[0].y + landmarks[5].y + landmarks[9].y + landmarks[13].y + landmarks[17].y) / 5
+        };
+
+        const previous = classifyHand.previous || palmCenter;
+        const dx = palmCenter.x - previous.x;
+        const dy = palmCenter.y - previous.y;
+        classifyHand.previous = palmCenter;
+        rawHandMotion.x = lerp(rawHandMotion.x, dx, 0.46);
+        rawHandMotion.y = lerp(rawHandMotion.y, dy, 0.46);
+
+        if (Math.hypot(dx, dy) > 0.0025) {
+          handVelocity.x = lerp(handVelocity.x, dx, 0.42);
+          handVelocity.y = lerp(handVelocity.y, dy, 0.42);
+          const len = Math.hypot(handVelocity.x, handVelocity.y) || 1;
+          handVelocity.x /= len;
+          handVelocity.y /= len;
+        }
+
+        return {
+          openness,
+          pinch,
+          fistScore: classifyHand.fistSmooth,
+          foldedCount,
+          openScore: classifyHand.openSmooth,
+          extendedCount,
+          spread,
+          rightMotionBoost: clamp((rawHandMotion.x - 0.0012) * 170, 0, 2.6)
+        };
+      }
+
+      function onResults(results) {
+        frameCount += 1;
+
+        if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+          noHandFrames += 1;
+          cameraCounter.textContent = `无手 ${noHandFrames}`;
+          if (performance.now() - lastHandAt > 260) {
+            setMode("core", 0);
+            setUi("core", "未检测到手部", "中心亮点", true);
+          }
+          return;
+        }
+
+        handFrames += 1;
+        lastHandAt = performance.now();
+        cameraCounter.textContent = `已捕捉 ${handFrames}`;
+
+        const hand = classifyHand(results.multiHandLandmarks[0]);
+        if (hand.fistScore > 0.48 || (hand.foldedCount >= 3 && hand.extendedCount <= 1 && hand.openness < 1.82)) {
+          setMode("idle", 0);
+          setUi("idle", "握拳：球体展开", "心跳球体", true);
+          return;
+        }
+
+        if (hand.pinch > 0.62) {
+          const len = Math.hypot(handVelocity.x, handVelocity.y) || 1;
+          flowDirection.x = handVelocity.x / len;
+          flowDirection.y = handVelocity.y / len;
+          spiralBoostTarget = Math.max(spiralBoostTarget, hand.rightMotionBoost);
+          setMode("pinch", hand.pinch);
+          setUi("pinch", "拇指食指捏合", "星环扩散", true);
+          return;
+        }
+
+        if (hand.openScore > 0.5 || (hand.extendedCount >= 4 && hand.spread > 0.42 && hand.pinch < 0.58)) {
+          setMode("open", clamp(0.72 + hand.openScore * 0.28, 0, 1));
+          setUi("open", "五指张开", "粒子散开", true);
+          return;
+        }
+
+        setMode("core", 0);
+        setUi("core", "未检测到明确手势", "中心亮点", true);
+      }
+
+      async function initHands() {
+        if (hands || demoMode) return;
+        if (!window.Hands) {
+          detectStatus.textContent = "手势模型加载失败";
+          return;
+        }
+
+        hands = new window.Hands({
+          locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 0,
+          selfieMode: true,
+          minDetectionConfidence: 0.45,
+          minTrackingConfidence: 0.45
+        });
+        hands.onResults(onResults);
+      }
+
+      async function cameraLoop() {
+        if (handLoopRunning) return;
+        handLoopRunning = true;
+        offscreen.width = 640;
+        offscreen.height = 360;
+
+        async function sendFrame() {
+          if (cameraRunning && hands && video.readyState >= 2) {
+            offscreenCtx.save();
+            offscreenCtx.clearRect(0, 0, offscreen.width, offscreen.height);
+            offscreenCtx.scale(-1, 1);
+            offscreenCtx.drawImage(video, -offscreen.width, 0, offscreen.width, offscreen.height);
+            offscreenCtx.restore();
+            try {
+              await hands.send({ image: offscreen });
+            } catch (error) {
+              detectStatus.textContent = "检测异常";
+              console.warn(error);
+            }
+          }
+          requestAnimationFrame(sendFrame);
+        }
+
+        requestAnimationFrame(sendFrame);
+      }
+
+      async function startCamera() {
+        if (demoMode) return;
+        try {
+          await initHands();
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              width: { ideal: 640 },
+              height: { ideal: 360 },
+              facingMode: "user"
+            }
+          });
+          video.srcObject = stream;
+          await video.play();
+          cameraRunning = true;
+          startButton.style.display = "none";
+          setMode("core", 0);
+          setUi("core", "未检测到手部", "中心亮点", true);
+          cameraLoop();
+        } catch (error) {
+          console.warn(error);
+          systemStatus.textContent = "摄像头待授权";
+          detectStatus.textContent = "点击启动摄像头";
+          startButton.style.display = "block";
+        }
+      }
+
+      function startDemo() {
+        if (!demoMode) return;
+        startButton.style.display = "none";
+        systemStatus.textContent = "演示中";
+        systemStatus.classList.add("ready");
+        if (demoMode === "open") {
+          setMode("open", 1);
+          setUi("open", "演示：五指张开", "粒子散开", true);
+        } else if (demoMode === "pinch") {
+          setMode("pinch", 1);
+          setUi("pinch", "演示：拇指食指捏合", "星环扩散", true);
+        } else if (demoMode === "idle" || demoMode === "fist") {
+          setMode("idle", 0);
+          setUi("idle", "演示：握拳球体", "心跳球体", true);
+        } else {
+          setMode("core", 0);
+          setUi("core", "演示：中心亮点", "中心亮点", true);
+        }
+      }
+
+      window.__gestureDemo = (nextMode, boost = 0) => {
+        if (nextMode === "open") {
+          setMode("open", 1);
+          setUi("open", "调试：五指张开", "粒子散开", true);
+        } else if (nextMode === "pinch") {
+          spiralBoostTarget = Math.max(spiralBoostTarget, clamp(boost, 0, 2.6));
+          setMode("pinch", 1);
+          setUi("pinch", "调试：拇指食指捏合", "星环扩散", true);
+        } else if (nextMode === "idle" || nextMode === "fist") {
+          setMode("idle", 0);
+          setUi("idle", "调试：握拳球体", "心跳球体", true);
+        } else {
+          setMode("core", 0);
+          setUi("core", "调试：中心亮点", "中心亮点", true);
+        }
+      };
+
+      window.__particleDebug = () => ({
+        mode,
+        width,
+        height,
+        center: { x: width / 2, y: height / 2 },
+        radius: getSphereRadius(),
+        particles: particles.length,
+        heartbeat: mode === "idle" ? heartbeatPulse(performance.now() * 0.001) : 0,
+        spiralBoost,
+        spiralBoostTarget,
+        firstParticle: particles[0] ? { x: particles[0].x, y: particles[0].y } : null
+      });
+
+      window.addEventListener("resize", resize, { passive: true });
+      startButton.addEventListener("click", startCamera);
+
+      resize();
+      requestAnimationFrame(draw);
+      if (demoMode) {
+        startDemo();
+      } else {
+        setMode("core", 0);
+        setUi("core", "未检测到手部", "中心亮点", true);
+      }
+
+      if (!demoMode) {
+        startCamera();
+      }
+    })();
+  </script>
+</body>
+</html>
